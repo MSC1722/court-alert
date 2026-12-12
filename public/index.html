@@ -12,11 +12,12 @@
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="/style.css?v=4">
+<link rel="stylesheet" href="/style.css?v=5">
 </head>
 <body>
 <header class="top">
   <a class="mark" href="/" aria-label="오픈콜 처음으로"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="10" fill="#dff04a" stroke="#14171a" stroke-width="1.5"/><path d="M3.5 6.5c4 2.5 4 6.5 0 9M18.5 6.5c-4 2.5-4 6.5 0 9" fill="none" stroke="#14171a" stroke-width="1.5"/></svg>오픈콜</a>
+  <p class="now" title="표준시 기준. 내 폰 시계가 틀려도 이 시계는 맞아요"><span>표준시</span><time id="now" class="num">--:--:--</time></p>
   <p class="sync" id="fresh" role="status"><i class="dot"></i>서울시 데이터 확인 중</p>
 </header>
 
@@ -24,6 +25,7 @@
   <section class="next" id="next" aria-labelledby="next-h">
     <h1 id="next-h" class="eyebrow">다음 접수 시작</h1>
     <div id="next-body"><p class="muted">불러오는 중</p></div>
+    <div id="prep" class="prep" hidden></div>
   </section>
 
   <form class="bar" id="bar" aria-label="보기 조건" onsubmit="return false">
@@ -46,6 +48,10 @@
 
   <div class="cols">
     <div class="board">
+      <section id="mine" aria-labelledby="mine-h" hidden>
+        <h2 id="mine-h">내 코트 <span class="n" id="mine-n"></span></h2>
+        <div id="mine-body"></div>
+      </section>
       <section id="soon" aria-labelledby="soon-h">
         <h2 id="soon-h">접수 예정 <span class="n" id="soon-n"></span></h2>
         <div id="soon-body"></div>
@@ -81,6 +87,9 @@
         <a id="cal-google" href="#" target="_blank" rel="noopener">구글</a>
         <button id="cal-copy" type="button">주소 복사</button>
       </div>
+      <h3>이 조건 그대로 보내기</h3>
+      <p class="hint">동호회 단톡방에 올리면 같은 조건으로 열려요.</p>
+      <div class="links"><button id="view-share" type="button">조건 링크 보내기</button></div>
     </aside>
   </div>
 
@@ -105,6 +114,6 @@
   <p>데이터: <a href="https://data.seoul.go.kr/" rel="noopener">서울 열린데이터광장</a> 「서울시 공공서비스예약 정보」. 서울시 공식 서비스가 아니에요. 예약은 <a href="https://yeyak.seoul.go.kr/" rel="noopener">서울시 공공서비스예약</a>에서.</p>
   <p><a href="/privacy.html">개인정보 처리방침</a> · <a href="/terms.html">이용약관</a> · msl172248@gmail.com</p>
 </footer>
-<script type="module" src="/app.js?v=4"></script>
+<script type="module" src="/app.js?v=5"></script>
 </body>
 </html>

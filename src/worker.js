@@ -78,6 +78,7 @@ async function api(req, env, url) {
     await cache.put(key, res.clone());
     return res;
   }
+  if (m === 'GET' && p === '/api/time') return json({ now: Date.now() });
   if (m === 'GET' && p === '/api/config') return json({ vapid: env.VAPID_PUBLIC_KEY || '' });
 
   if (m === 'POST' && p === '/api/subs') {

@@ -140,3 +140,26 @@ footer{max-width:1120px;margin:30px auto 0;padding:18px 20px 40px;border-top:1px
 footer a{color:var(--mute)}
 [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* 표준시 시계 */
+.top{flex-wrap:wrap}
+.now{margin:0 0 0 auto;display:flex;align-items:baseline;gap:6px;font-size:13px;color:var(--mute)}
+.now time{font-size:17px;font-weight:800;color:var(--ink);letter-spacing:0}
+@media(max-width:560px){.top{gap:4px 12px}.now{order:3;margin:0;width:100%}.sync{margin-left:auto}}
+
+/* 접수 직전 준비 */
+.prep{margin-top:14px;padding:12px 14px;border:1.5px solid var(--clay);border-radius:4px;background:#fff6f1;font-size:14px}
+.prep b{color:var(--clay)}
+.prep ol{margin:6px 0 10px;padding-left:20px}
+.prep li{margin:3px 0}
+.prep .hotlink{background:var(--ball);border-color:var(--ink);font-weight:800}
+
+/* 줄 안의 작은 동작 */
+.mini{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:4px}
+.mini a,.mini button{font-size:12px;color:var(--mute);background:none;border:0;padding:2px 0;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;cursor:pointer}
+.mini a:hover,.mini button:hover{color:var(--ink)}
+.facbar{padding:0 0 6px 12px}
+#mine .row{grid-template-columns:64px minmax(0,1fr) auto}
+#mine .row em{font-style:normal;color:var(--clay);font-weight:600}
+@media(max-width:560px){#mine .row{grid-template-columns:58px minmax(0,1fr)}}
+.state button{margin:0 2px}

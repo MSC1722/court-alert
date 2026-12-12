@@ -1,4 +1,4 @@
-import { normFilter, matches, km, isOpen, isClosed, isFull, encodeFilter } from './core.js?v=4';
+import { normFilter, matches, km, isOpen, isClosed, isFull, encodeFilter, ics } from './core.js?v=5';
 
 const AREAS = '강남구 강동구 강북구 강서구 관악구 광진구 구로구 금천구 노원구 도봉구 동대문구 동작구 마포구 서대문구 서초구 성동구 성북구 송파구 양천구 영등포구 용산구 은평구 종로구 중구 중랑구'.split(' ');
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
@@ -12,6 +12,21 @@ const dayKey = (t) => { const d = kd(t); return `${d.getUTCFullYear()}-${d.getUT
 const dayLabel = (t) => { const n = Date.now(); if (dayKey(t) === dayKey(n)) return '오늘'; if (dayKey(t) === dayKey(n + 86400e3)) return '내일'; const d = kd(t); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${WD[d.getUTCDay()]}요일`; };
 
 let DATA = { rows: [], meta: null, reopen30: {} };
+// 표준시: 서버 시각과 이 기기 시계의 차이(ms). 폰 시계가 몇 초 틀려도 정확한 오픈 시각을 보여 주려고
+let skew = 0;
+const now = () => Date.now() + skew;
+async function syncTime() {
+  let best = null;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const t0 = Date.now(); const { now: srv } = await fetch('/api/time', { cache: 'no-store' }).then(r => r.json()); const t1 = Date.now();
+      if (!best || t1 - t0 < best.rtt) best = { rtt: t1 - t0, skew: srv + (t1 - t0) / 2 - t1 };
+    } catch { }
+  }
+  if (best) skew = best.skew;
+}
+const hms = (t) => { const d = kd(t); return [d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()].map(n => String(n).padStart(2, '0')).join(':'); };
+const YEYAK = 'https://yeyak.seoul.go.kr/web/main.do';
 let here = LS.get('here', null);
 let stars = new Set(LS.get('stars', []));
 let sub = LS.get('sub', null);
@@ -23,6 +38,32 @@ const short = (s) => (s.name.split(place(s)).join(' ').replace(/한강공원/g, 
 const stCls = (s) => isOpen(s) ? 'open' : isFull(s) ? 'full' : /중지/.test(s.status) ? 'stop' : isClosed(s) ? 'full' : 'wait';
 const st = (s) => `<span class="st ${stCls(s)}">${esc(s.status || '상태 없음')}</span>`;
 const starBtn = (id) => `<button class="star" type="button" data-id="${esc(id)}" aria-pressed="${stars.has(id)}" aria-label="${stars.has(id) ? '별표 빼기' : '별표하기'}">${stars.has(id) ? '★' : '☆'}</button>`;
+
+const mini = (s, opts = {}) => `<div class="mini">${opts.cal && s.rb > Date.now() ? `<button type="button" data-act="cal" data-id="${esc(s.id)}">캘린더</button>` : ''}${s.x && s.y ? `<a href="https://map.kakao.com/link/map/${encodeURIComponent(place(s))},${s.y},${s.x}" target="_blank" rel="noopener">지도</a>` : ''}<button type="button" data-act="share" data-id="${esc(s.id)}">공유</button></div>`;
+const byId = (id) => DATA.rows.find(r => r.id === id);
+async function shareIt(title, text, url) {
+  if (navigator.share) { try { await navigator.share({ title, text, url }); return '보냈어요'; } catch (e) { if (e.name === 'AbortError') return ''; } }
+  await navigator.clipboard?.writeText(`${text}\n${url}`).catch(() => {});
+  return '복사했어요';
+}
+function shareSvc(s) {
+  const when = s.rb > Date.now() ? `${md(s.rb)} ${hm(s.rb)} 접수 시작` : isOpen(s) ? '지금 접수중' : s.status;
+  return shareIt('오픈콜', `[${when}] ${place(s)} (${s.area})\n${short(s)}\n예약: ${s.url}`, `${location.origin}/?q=${encodeURIComponent(place(s))}`);
+}
+function calOne(s) {
+  const blob = new Blob([ics([s], Date.now(), location.hostname)], { type: 'text/calendar' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${place(s)}-접수.ics`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function flash(btn, t) { if (!t) return; const o = btn.textContent; btn.textContent = t; setTimeout(() => btn.textContent = o, 1500); }
+
+// ---------- 내 코트 ----------
+function renderMine() {
+  const mine = [...stars].map(byId).filter(Boolean).sort((a, b) => (isOpen(b) - isOpen(a)) || place(a).localeCompare(place(b), 'ko'));
+  $('#mine').hidden = !mine.length;
+  $('#mine-n').textContent = mine.length ? `${mine.length}개` : '';
+  $('#mine-body').innerHTML = mine.map(s => `<div class="row"><span>${st(s)}</span><div class="t"><b>${esc(place(s))}</b><span>${esc(s.area)} · ${esc(short(s))}${s.rb > Date.now() ? ` · <em>${md(s.rb)} ${hm(s.rb)} 접수</em>` : s.re > Date.now() ? ` · ${md(s.re)}까지` : ''}</span>${mini(s, { cal: true })}</div><div class="act"><a class="go" href="${esc(s.url)}" target="_blank" rel="noopener">예약</a>${starBtn(s.id)}</div></div>`).join('');
+}
 
 // ---------- 지역 고르기 ----------
 $('#where').innerHTML = `<option value="all">서울 전체</option><optgroup label="내 주변"><option value="near:3">내 주변 3km</option><option value="near:5">내 주변 5km</option><option value="near:10">내 주변 10km</option></optgroup><optgroup label="구">${AREAS.map(a => `<option value="${a}">${a}</option>`).join('')}</optgroup>`;
@@ -57,11 +98,11 @@ function describe(f) {
 // ---------- 다음 접수 ----------
 let nextAt = 0;
 function renderNext(list) {
-  const now = Date.now();
-  const up = list.filter(s => s.rb > now && !isClosed(s)).sort((a, b) => a.rb - b.rb);
-  if (!up.length) { nextAt = 0; $('#next-body').innerHTML = '<p class="muted">지금 조건에서는 예정된 접수가 없어요. 아래에서 접수중인 곳을 보세요.</p>'; return; }
+  const now = Date.now() + skew;
+  const up = list.filter(s => s.rb > now - 10 * 60e3 && !isClosed(s)).sort((a, b) => a.rb - b.rb);
+  if (!up.length) { nextAt = 0; $('#prep').hidden = true; $('#prep').dataset.mode = ''; $('#next-body').innerHTML = '<p class="muted">지금 조건에서는 예정된 접수가 없어요. 아래에서 접수중인 곳을 보세요.</p>'; return; }
   const first = up[0], same = up.filter(s => s.rb === first.rb && place(s) === place(first));
-  nextAt = first.rb;
+  nextAt = first.rb; nextUrl = first.url;
   const later = []; const seen = new Set([`${first.rb}|${place(first)}`]);
   for (const s of up) { const k = `${s.rb}|${place(s)}`; if (!seen.has(k)) { seen.add(k); later.push(s); } if (later.length === 3) break; }
   $('#next-body').innerHTML = `<div class="nx">
@@ -73,11 +114,20 @@ function renderNext(list) {
 }
 function tick() {
   const el = $('#left'); if (!el || !nextAt) return;
-  const s = Math.max(0, Math.round((nextAt - Date.now()) / 1000));
+  const s = Math.max(0, Math.ceil((nextAt - now()) / 1000));
   const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
   el.textContent = s === 0 ? '지금 열렸어요' : d ? `${d}일 ${h}시간 ${m}분 남음` : h ? `${h}시간 ${m}분 ${String(sec).padStart(2, '0')}초 남음` : `${m}분 ${String(sec).padStart(2, '0')}초 남음`;
+  // 15분 전부터 준비 안내, 열린 뒤 10분까지 바로가기
+  const left = nextAt - now(), pr = $('#prep');
+  const mode = left <= 0 && left > -10 * 60e3 ? 'go' : left > 0 && left <= 15 * 60e3 ? 'ready' : '';
+  if (pr.dataset.mode !== mode) {
+    pr.dataset.mode = mode; pr.hidden = !mode;
+    if (mode === 'ready') pr.innerHTML = `<b>곧 열려요. 지금 해 둘 것</b><ol><li>서울시 예약 사이트에 미리 로그인해 두세요. 열릴 때 로그인하면 늦어요.</li><li>예약 페이지를 열어 두고 위 시계가 <time class="num">${hm(nextAt)}:00</time>이 되면 새로고침하세요.</li><li>결제 수단을 미리 정해 두세요. 결제 전에 자리가 넘어갈 수 있어요.</li></ol><div class="links"><a href="${YEYAK}" target="_blank" rel="noopener">서울시 예약 로그인</a><a href="${esc(nextUrl)}" target="_blank" rel="noopener">예약 페이지 열기</a></div>`;
+    if (mode === 'go') pr.innerHTML = `<b>접수가 열렸어요</b><div class="links"><a class="hotlink" href="${esc(nextUrl)}" target="_blank" rel="noopener">예약 페이지로 바로 가기</a></div>`;
+  }
 }
-setInterval(tick, 1000);
+let nextUrl = '';
+setInterval(() => { $('#now').textContent = hms(now()); tick(); }, 250);
 
 // ---------- 목록 ----------
 function renderSoon(list) {
@@ -92,7 +142,7 @@ function renderSoon(list) {
     const s = g[0], dk = dayKey(s.rb);
     if (dk !== last) { out += `<div class="day${dayLabel(s.rb) === '오늘' ? ' today' : ''}">${dayLabel(s.rb)}</div>`; last = dk; }
     const names = g.map(short), shown = names.slice(0, 3).join(' · ') + (names.length > 3 ? ` 외 ${names.length - 3}개` : '');
-    out += `<div class="row"><time>${hm(s.rb)}</time><div class="t"><b>${esc(place(s))}</b><span>${esc(s.area)} · ${esc(shown)}</span></div>
+    out += `<div class="row"><time>${hm(s.rb)}</time><div class="t"><b>${esc(place(s))}</b><span>${esc(s.area)} · ${esc(shown)}</span>${mini(s, { cal: true })}</div>
       <div class="act"><a class="go" href="${esc(s.url)}" target="_blank" rel="noopener">예약 페이지</a>${g.length === 1 ? starBtn(s.id) : ''}</div></div>`;
   }
   $('#soon-body').innerHTML = out;
@@ -120,7 +170,7 @@ function renderFacilities(list, f) {
     const svcs = g.slice().sort((a, b) => (isOpen(b) - isOpen(a)) || short(a).localeCompare(short(b), 'ko'));
     return `<details class="fac"><summary><b>${esc(place(first))}</b><span class="sub">${esc(first.area)}${dist} · ${esc(hours(g))} · ${esc(pay)}</span>
       <span class="meter" title="접수중 ${open} / 전체 ${g.length}"><i><u style="width:${Math.round(open / g.length * 100)}%"></u></i>접수중 ${open}/${g.length}</span></summary>
-      <ul class="svc">${svcs.map(s => `<li><div>${esc(short(s))}<div class="meta2">${st(s)}${s.re && s.re > Date.now() ? ` · ${md(s.re)}까지` : ''}${s.vmin ? ` · ${esc(s.vmin)}–${esc(s.vmax)}` : ''}${DATA.reopen30[s.id] ? ` · <span class="hot">빈자리 ${DATA.reopen30[s.id]}회</span>` : ''}</div></div>
+      <div class="facbar">${mini(first)}</div><ul class="svc">${svcs.map(s => `<li><div>${esc(short(s))}<div class="meta2">${st(s)}${s.re && s.re > Date.now() ? ` · ${md(s.re)}까지` : ''}${s.vmin ? ` · ${esc(s.vmin)}–${esc(s.vmax)}` : ''}${DATA.reopen30[s.id] ? ` · <span class="hot">빈자리 ${DATA.reopen30[s.id]}회</span>` : ''}</div></div>
         <div class="act"><a class="go" href="${esc(s.url)}" target="_blank" rel="noopener">예약</a>${starBtn(s.id)}</div></li>`).join('')}</ul></details>`;
   }).join('') + (facs.length > showFac ? `<button class="more" type="button" id="more">${facs.length - showFac}곳 더 보기</button>` : '');
 }
@@ -130,13 +180,30 @@ function render() {
   const q = $('#q').value.trim().toLowerCase();
   const list = DATA.rows.filter(s => matches(s, { ...f, ids: [] }) && (!q || `${s.name} ${s.place} ${s.area}`.toLowerCase().includes(q)));
   if (!DATA.rows.length) { $('#next-body').innerHTML = '<p class="muted">아직 서울시 데이터를 받지 못했어요. 잠시 뒤 다시 열어 주세요.</p>'; return; }
-  renderNext(list); renderSoon(list); renderReopen(list); renderFacilities(list, f);
+  renderNext(list); renderMine(); renderSoon(list); renderReopen(list); renderFacilities(list, f); writeURL();
   $('#scope').hidden = stars.size === 0; $('#star-n').textContent = stars.size;
   $('#al-summary').textContent = describe(f);
   const path = `${location.host}/cal.ics?f=${encodeFilter(f)}`;
   $('#cal-apple').href = `webcal://${path}`;
   $('#cal-google').href = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent('webcal://' + path)}`;
   $('#cal-copy').dataset.url = `https://${path}`;
+}
+
+// ---------- 조건을 주소에 ----------
+function writeURL() {
+  const { f, w } = readUI(), q = $('#q').value.trim(), u = new URLSearchParams();
+  if (f.cats.length === 1) u.set('c', f.cats[0]);
+  if (w !== 'all') u.set('w', w);
+  if (f.day) u.set('d', f.day); if (f.night) u.set('n', '1'); if (f.free) u.set('fr', '1'); if (q) u.set('q', q);
+  const str = u.toString(); history.replaceState(null, '', str ? `?${str}` : location.pathname);
+}
+function readURL() {
+  const u = new URLSearchParams(location.search); if (![...u.keys()].length) return false;
+  const c = u.get('c'); $$('input[name=cat]').forEach(i => i.checked = !c || i.value === c);
+  const w = u.get('w'); if (w && [...$('#where').options].some(o => o.value === w)) $('#where').value = w;
+  const d = u.get('d') || ''; const r = $(`input[name=day][value="${d}"]`); if (r) r.checked = true;
+  $('#night').checked = u.get('n') === '1'; $('#free').checked = u.get('fr') === '1'; $('#q').value = (u.get('q') || '').slice(0, 40);
+  return true;
 }
 
 // ---------- 푸시 ----------
@@ -148,7 +215,7 @@ const msg = (t, ok) => { $('#push-msg').className = 'msg' + (ok ? ' ok' : ''); $
 
 function pushUI() {
   $('#push-on').hidden = !!sub; $('#push-state').hidden = !sub;
-  if (sub) $('#push-state').innerHTML = '알림 켜짐. 조건을 바꾸면 바로 반영돼요. <button type="button" id="push-off">끄기</button>';
+  if (sub) $('#push-state').innerHTML = '알림 켜짐. 조건을 바꾸면 바로 반영돼요. <button type="button" id="push-test">시험 알림</button> · <button type="button" id="push-off">끄기</button>';
   $('#ios-hint').hidden = !(isIOS && !standalone && !sub);
   $('#dock').classList.toggle('on', !!sub); $('#dock-btn').textContent = sub ? '알림 켜짐' : '알림 켜기';
 }
@@ -210,6 +277,10 @@ document.addEventListener('click', async (e) => {
     const open = $$('.fac[open] b').map(b => b.textContent); render();
     $$('.fac').forEach(d => { if (open.includes(d.querySelector('b').textContent)) d.open = true; }); saveFilter();
   }
+  const act = e.target.closest('[data-act]');
+  if (act) { const sv = byId(act.dataset.id); if (sv) { if (act.dataset.act === 'cal') calOne(sv); else flash(act, await shareSvc(sv)); } }
+  if (e.target.id === 'view-share') flash(e.target, await shareIt('오픈콜', `서울 공공 ${describe(readUI().f).replace(' 조건으로 알려드려요.', '')} 접수 시간표`, location.href));
+  if (e.target.id === 'push-test') { const reg = await navigator.serviceWorker.ready; reg.showNotification('시험 알림', { body: '이렇게 와요. 실제 알림은 조건에 맞는 곳이 열릴 때 와요.', icon: '/icon-192.png', tag: 'test' }); }
   if (e.target.id === 'more') { showFac += 30; render(); }
   if (e.target.id === 'push-off') pushOff();
   if (e.target.id === 'dock-btn') { if (sub) $('#alerts').scrollIntoView({ behavior: 'smooth' }); else pushOn(); }
@@ -219,7 +290,8 @@ $('#push-on').addEventListener('click', pushOn);
 
 // ---------- 시작 ----------
 const saved = LS.get('filter', null);
-if (saved?.f) writeUI(normFilter(saved.f), saved.w);
+if (!readURL() && saved?.f) writeUI(normFilter(saved.f), saved.w);
+syncTime().then(() => render());
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 pushUI();
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
