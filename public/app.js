@@ -1,80 +1,138 @@
-import { CATS, normFilter, matches, fmt, km, isOpen, isClosed, encodeFilter } from './core.js';
+import { normFilter, matches, km, isOpen, isClosed, isFull, encodeFilter } from './core.js';
 
 const AREAS = '강남구 강동구 강북구 강서구 관악구 광진구 구로구 금천구 노원구 도봉구 동대문구 동작구 마포구 서대문구 서초구 성동구 성북구 송파구 양천구 영등포구 용산구 은평구 종로구 중구 중랑구'.split(' ');
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LS = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
+const WD = '일월화수목금토';
+const kd = (t) => new Date(t + 9 * 3600e3);                       // 한국 시각 Date(UTC 필드로 읽음)
+const hm = (t) => { const d = kd(t); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+const md = (t) => { const d = kd(t); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${WD[d.getUTCDay()]})`; };
+const dayKey = (t) => { const d = kd(t); return `${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUTCDate()}`; };
+const dayLabel = (t) => { const n = Date.now(); if (dayKey(t) === dayKey(n)) return '오늘'; if (dayKey(t) === dayKey(n + 86400e3)) return '내일'; const d = kd(t); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${WD[d.getUTCDay()]}요일`; };
 
 let DATA = { rows: [], meta: null, reopen30: {} };
-let here = LS.get('here', null);          // {x,y} 이 기기에만 저장
+let here = LS.get('here', null);
 let stars = new Set(LS.get('stars', []));
-let sub = LS.get('sub', null);            // {id, token}
+let sub = LS.get('sub', null);
+let showFac = 15;
 
-$('#areas-box').innerHTML = AREAS.map(a => `<label><input type="checkbox" name="area" value="${a}"><span>${a}</span></label>`).join('');
+// 서울시 이름 정리: "난지한강공원>난지캠핑장" → "난지캠핑장", 연도 꼬리표 제거
+const place = (s) => (s.place.split('>').pop() || s.place).trim();
+const short = (s) => s.name.replace(/(^|[\s_\-(])(20)?2\d년[_\s]?/g, '$1').replace(/[-_]\s*$/, '').replace(/\s{2,}/g, ' ').trim();
+const stCls = (s) => isOpen(s) ? 'open' : isFull(s) ? 'full' : /중지/.test(s.status) ? 'stop' : isClosed(s) ? 'full' : 'wait';
+const st = (s) => `<span class="st ${stCls(s)}">${esc(s.status || '상태 없음')}</span>`;
+const starBtn = (id) => `<button class="star" type="button" data-id="${esc(id)}" aria-pressed="${stars.has(id)}" aria-label="${stars.has(id) ? '별표 빼기' : '별표하기'}">${stars.has(id) ? '★' : '☆'}</button>`;
 
-// ---------- 조건 ----------
+// ---------- 지역 고르기 ----------
+$('#where').innerHTML = `<option value="all">서울 전체</option><optgroup label="내 주변"><option value="near:3">내 주변 3km</option><option value="near:5">내 주변 5km</option><option value="near:10">내 주변 10km</option></optgroup><optgroup label="구">${AREAS.map(a => `<option value="${a}">${a}</option>`).join('')}</optgroup>`;
+
 function readUI() {
-  const where = $('input[name=where]:checked').value;
-  const f = {
+  const w = $('#where').value;
+  const f = normFilter({
     cats: $$('input[name=cat]:checked').map(i => i.value),
-    areas: where === 'areas' ? $$('input[name=area]:checked').map(i => i.value) : [],
-    near: where === 'near' && here ? { x: here.x, y: here.y, km: +$('#km').value } : null,
+    areas: AREAS.includes(w) ? [w] : [],
+    near: w.startsWith('near:') && here ? { x: here.x, y: here.y, km: +w.slice(5) } : null,
     day: $('input[name=day]:checked').value, night: $('#night').checked, free: $('#free').checked,
     ids: $('#star-only').checked ? [...stars] : []
-  };
-  return { f: normFilter(f), where };
+  });
+  if (!$$('input[name=cat]:checked').length) f.cats = ['tennis', 'camp'];
+  return { f, w };
 }
-function writeUI(f, where) {
+function writeUI(f, w) {
   $$('input[name=cat]').forEach(i => i.checked = f.cats.includes(i.value));
-  $(`input[name=where][value=${where || 'all'}]`).checked = true;
-  $$('input[name=area]').forEach(i => i.checked = f.areas.includes(i.value));
-  if (f.near) $('#km').value = String(f.near.km);
+  $('#where').value = w && [...$('#where').options].some(o => o.value === w) ? w : 'all';
   $(`input[name=day][value="${f.day}"]`).checked = true;
   $('#night').checked = f.night; $('#free').checked = f.free;
   $('#star-only').checked = f.ids.length > 0;
 }
+function describe(f) {
+  const p = [f.cats.length === 2 ? '테니스·캠핑' : f.cats[0] === 'camp' ? '캠핑장' : '테니스장'];
+  p.push(f.areas[0] || (f.near ? `내 주변 ${f.near.km}km` : '서울 전체'));
+  if (f.day) p.push(f.day === 'weekday' ? '평일' : '주말');
+  if (f.night) p.push('밤 9시 이후'); if (f.free) p.push('무료');
+  return f.ids.length ? `별표한 ${f.ids.length}곳만 알려드려요.` : `${p.join(' · ')} 조건으로 알려드려요.`;
+}
+
+// ---------- 다음 접수 ----------
+let nextAt = 0;
+function renderNext(list) {
+  const now = Date.now();
+  const up = list.filter(s => s.rb > now && !isClosed(s)).sort((a, b) => a.rb - b.rb);
+  if (!up.length) { nextAt = 0; $('#next-body').innerHTML = '<p class="muted">지금 조건에서는 예정된 접수가 없어요. 아래에서 접수중인 곳을 보세요.</p>'; return; }
+  const first = up[0], same = up.filter(s => s.rb === first.rb && place(s) === place(first));
+  nextAt = first.rb;
+  const later = []; const seen = new Set([`${first.rb}|${place(first)}`]);
+  for (const s of up) { const k = `${s.rb}|${place(s)}`; if (!seen.has(k)) { seen.add(k); later.push(s); } if (later.length === 3) break; }
+  $('#next-body').innerHTML = `<div class="nx">
+    <div class="clock"><small>${md(first.rb)}</small>${hm(first.rb)}</div>
+    <div class="what"><b>${esc(place(first))}</b><span>${esc(first.area)} · ${esc(short(first))}${same.length > 1 ? ` 외 ${same.length - 1}개` : ''} · <a href="${esc(first.url)}" target="_blank" rel="noopener">예약 페이지</a></span></div>
+    <div class="left" id="left"></div></div>
+    ${later.length ? `<ul class="nx-more">${later.map(s => `<li><time>${md(s.rb)} ${hm(s.rb)}</time>${esc(place(s))}</li>`).join('')}</ul>` : ''}`;
+  tick();
+}
+function tick() {
+  const el = $('#left'); if (!el || !nextAt) return;
+  const s = Math.max(0, Math.round((nextAt - Date.now()) / 1000));
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  el.textContent = s === 0 ? '지금 열렸어요' : d ? `${d}일 ${h}시간 ${m}분 남음` : h ? `${h}시간 ${m}분 ${String(sec).padStart(2, '0')}초 남음` : `${m}분 ${String(sec).padStart(2, '0')}초 남음`;
+}
+setInterval(tick, 1000);
 
 // ---------- 목록 ----------
-const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
-const until = (t) => { const m = Math.round((t - Date.now()) / 60000); return m < 60 ? `${m}분 뒤` : m < 1440 ? `${Math.floor(m / 60)}시간 ${m % 60}분 뒤` : `${Math.floor(m / 1440)}일 뒤`; };
+function renderSoon(list) {
+  const now = Date.now();
+  const up = list.filter(s => s.rb > now && !isClosed(s)).sort((a, b) => a.rb - b.rb || place(a).localeCompare(place(b)));
+  const groups = []; const idx = new Map();
+  for (const s of up) { const k = `${s.rb}|${place(s)}`; if (!idx.has(k)) { idx.set(k, groups.length); groups.push([]); } groups[idx.get(k)].push(s); }
+  $('#soon-n').textContent = up.length ? `${up.length}건` : '';
+  if (!groups.length) { $('#soon-body').innerHTML = '<p class="empty">예정된 접수가 없어요.</p>'; return; }
+  let out = '', last = '';
+  for (const g of groups.slice(0, 30)) {
+    const s = g[0], dk = dayKey(s.rb);
+    if (dk !== last) { out += `<div class="day${dayLabel(s.rb) === '오늘' ? ' today' : ''}">${dayLabel(s.rb)}</div>`; last = dk; }
+    const names = g.map(short), shown = names.slice(0, 3).join(' · ') + (names.length > 3 ? ` 외 ${names.length - 3}개` : '');
+    out += `<div class="row"><time>${hm(s.rb)}</time><div class="t"><b>${esc(place(s))}</b><span>${esc(s.area)} · ${esc(shown)}</span></div>
+      <div class="act"><a class="go" href="${esc(s.url)}" target="_blank" rel="noopener">예약 페이지</a>${g.length === 1 ? starBtn(s.id) : ''}</div></div>`;
+  }
+  $('#soon-body').innerHTML = out;
+}
 
-function item(s, f) {
-  const dist = here && s.x ? ` · ${km(here.x, here.y, s.x, s.y).toFixed(1)}km` : '';
-  const st = isOpen(s) ? 'open' : isClosed(s) ? 'closed' : 'wait';
-  const when = s.rb && s.rb > Date.now() ? `<b>${fmt(s.rb)}</b> 접수 시작 <span class="soon">${until(s.rb)}</span>`
-    : s.re && s.re > Date.now() ? `접수 마감 ${fmt(s.re)}` : '';
-  const r30 = DATA.reopen30[s.id] ? `<span class="tag hot" title="최근 30일 동안 마감 후 다시 접수중이 된 횟수">최근 30일 재오픈 ${DATA.reopen30[s.id]}회</span>` : '';
-  const starred = stars.has(s.id);
-  return `<li class="item">
-    <div class="top"><span class="st ${st}">${esc(s.status || '상태 없음')}</span><span class="tag">${CATS[s.cat]}</span>${s.day !== 'any' ? `<span class="tag">${s.day === 'weekday' ? '평일' : '주말'}</span>` : ''}${s.night ? '<span class="tag">야간</span>' : ''}<span class="tag">${esc(s.pay)}</span>${r30}</div>
-    <h3>${esc(s.name)}</h3>
-    <p class="meta">${esc(s.area)} · ${esc(s.place)}${dist}${s.vmin ? ` · 운영 ${esc(s.vmin)}~${esc(s.vmax)}` : ''}</p>
-    ${when ? `<p class="when">${when}</p>` : ''}
-    <div class="acts"><a class="btn small" href="${esc(s.url)}" target="_blank" rel="noopener">예약 페이지</a>
-    <button class="star" data-id="${esc(s.id)}" aria-pressed="${starred}" aria-label="${starred ? '별표 빼기' : '별표하기'}">${starred ? '★' : '☆'}</button></div>
-  </li>`;
+function renderReopen(list) {
+  const hot = list.filter(s => DATA.reopen30[s.id]).sort((a, b) => DATA.reopen30[b.id] - DATA.reopen30[a.id]).slice(0, 8);
+  $('#reopen').hidden = !hot.length;
+  $('#reopen-n').textContent = hot.length ? `${hot.length}곳` : '';
+  $('#reopen-body').innerHTML = hot.map(s => `<div class="row"><span class="hot">${DATA.reopen30[s.id]}회</span><div class="t"><b>${esc(place(s))}</b><span>${esc(s.area)} · ${esc(short(s))}</span><em>${st(s)}</em></div><div class="act"><a class="go" href="${esc(s.url)}" target="_blank" rel="noopener">예약 페이지</a>${starBtn(s.id)}</div></div>`).join('');
+}
+
+function renderFacilities(list, f) {
+  const by = new Map();
+  for (const s of list) { const k = `${s.area}|${place(s)}`; if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
+  const facs = [...by.values()].map(g => ({ g, open: g.filter(isOpen).length, first: g[0] }));
+  if (f.near && here) facs.sort((a, b) => km(here.x, here.y, a.first.x || 0, a.first.y || 0) - km(here.x, here.y, b.first.x || 0, b.first.y || 0));
+  else facs.sort((a, b) => b.open - a.open || a.first.area.localeCompare(b.first.area));
+  $('#open-n').textContent = `${facs.length}곳 · ${list.length}개 회차`;
+  if (!facs.length) { $('#open-body').innerHTML = '<p class="empty">조건에 맞는 곳이 없어요. 지역이나 요일을 넓혀 보세요.</p>'; return; }
+  const hours = (g) => { const a = g.map(s => s.vmin).filter(Boolean).sort(), b = g.map(s => s.vmax).filter(Boolean).sort(); return a.length ? `${a[0]}–${b[b.length - 1]}` : ''; };
+  $('#open-body').innerHTML = facs.slice(0, showFac).map(({ g, open, first }) => {
+    const dist = here && first.x && f.near ? ` · ${km(here.x, here.y, first.x, first.y).toFixed(1)}km` : '';
+    const pay = [...new Set(g.map(s => s.pay.replace(/\(.*\)/, '')))].join('/');
+    const svcs = g.slice().sort((a, b) => (isOpen(b) - isOpen(a)) || short(a).localeCompare(short(b), 'ko'));
+    return `<details class="fac"><summary><b>${esc(place(first))}</b><span class="sub">${esc(first.area)}${dist} · ${esc(hours(g))} · ${esc(pay)}</span>
+      <span class="meter" title="접수중 ${open} / 전체 ${g.length}"><i><u style="width:${Math.round(open / g.length * 100)}%"></u></i>접수중 ${open}/${g.length}</span></summary>
+      <ul class="svc">${svcs.map(s => `<li><div>${esc(short(s))}<div class="meta2">${st(s)}${s.re && s.re > Date.now() ? ` · ${md(s.re)}까지` : ''}${s.vmin ? ` · ${esc(s.vmin)}–${esc(s.vmax)}` : ''}${DATA.reopen30[s.id] ? ` · <span class="hot">빈자리 ${DATA.reopen30[s.id]}회</span>` : ''}</div></div>
+        <div class="act"><a class="go" href="${esc(s.url)}" target="_blank" rel="noopener">예약</a>${starBtn(s.id)}</div></li>`).join('')}</ul></details>`;
+  }).join('') + (facs.length > showFac ? `<button class="more" type="button" id="more">${facs.length - showFac}곳 더 보기</button>` : '');
 }
 
 function render() {
   const { f } = readUI();
   const q = $('#q').value.trim().toLowerCase();
-  const all = DATA.rows.filter(s => matches(s, { ...f, ids: [] }) && (!q || `${s.name} ${s.place} ${s.area}`.toLowerCase().includes(q)));
-  const now = Date.now();
-  const soon = all.filter(s => s.rb && s.rb > now && !isClosed(s)).sort((a, b) => a.rb - b.rb);
-  const open = all.filter(s => isOpen(s) && !(s.rb > now)).sort((a, b) => (a.re || 9e15) - (b.re || 9e15));
-  const rest = all.filter(s => !soon.includes(s) && !open.includes(s));
-  if (f.near && here) for (const g of [open, rest]) g.sort((a, b) => km(here.x, here.y, a.x || 0, a.y || 0) - km(here.x, here.y, b.x || 0, b.y || 0));
-  $('#count').textContent = `${all.length}곳`;
-  const sec = (t, list, n = 60) => list.length ? `<h3 class="gh">${t} <small>${list.length}</small></h3><ul class="items">${list.slice(0, n).map(s => item(s, f)).join('')}</ul>${list.length > n ? `<p class="note">${list.length - n}곳 더 있어요. 조건을 좁혀 보세요.</p>` : ''}` : '';
-  $('#groups').innerHTML = !DATA.rows.length ? '<p class="empty">아직 데이터가 없어요. 잠시 후 다시 열어 주세요.</p>'
-    : all.length ? sec('곧 접수 시작', soon) + sec('지금 접수중', open) + sec('마감·기타', rest, 20)
-    : '<p class="empty">조건에 맞는 곳이 없어요. 지역이나 요일 조건을 넓혀 보세요.</p>';
-  $('#scope').hidden = stars.size === 0;
-  $('#star-n').textContent = stars.size;
-  updateCal(f);
-}
-
-function updateCal(f) {
+  const list = DATA.rows.filter(s => matches(s, { ...f, ids: [] }) && (!q || `${s.name} ${s.place} ${s.area}`.toLowerCase().includes(q)));
+  if (!DATA.rows.length) { $('#next-body').innerHTML = '<p class="muted">아직 서울시 데이터를 받지 못했어요. 잠시 뒤 다시 열어 주세요.</p>'; return; }
+  renderNext(list); renderSoon(list); renderReopen(list); renderFacilities(list, f);
+  $('#scope').hidden = stars.size === 0; $('#star-n').textContent = stars.size;
+  $('#al-summary').textContent = describe(f);
   const path = `${location.host}/cal.ics?f=${encodeFilter(f)}`;
   $('#cal-apple').href = `webcal://${path}`;
   $('#cal-google').href = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent('webcal://' + path)}`;
@@ -86,48 +144,44 @@ const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Noti
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const b64 = (s) => { const p = '='.repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, c => c.charCodeAt(0)); };
-const msg = (t, cls = 'bad') => { $('#push-msg').className = t ? cls : ''; $('#push-msg').textContent = t; };
+const msg = (t, ok) => { $('#push-msg').className = 'msg' + (ok ? ' ok' : ''); $('#push-msg').textContent = t; };
 
 function pushUI() {
-  $('#push-on').hidden = !!sub;
-  $('#push-state').hidden = !sub;
-  if (sub) $('#push-state').innerHTML = '알림이 켜져 있어요. 조건을 바꾸면 자동 저장돼요. <button class="link" id="push-off">알림 끄기</button>';
+  $('#push-on').hidden = !!sub; $('#push-state').hidden = !sub;
+  if (sub) $('#push-state').innerHTML = '알림 켜짐. 조건을 바꾸면 바로 반영돼요. <button type="button" id="push-off">끄기</button>';
   $('#ios-hint').hidden = !(isIOS && !standalone && !sub);
+  $('#dock').classList.toggle('on', !!sub); $('#dock-btn').textContent = sub ? '알림 켜짐' : '알림 켜기';
 }
-
 async function pushOn() {
   msg('');
-  if (!canPush) return msg(isIOS ? '아이폰은 홈 화면에 추가한 뒤 그 아이콘으로 열어야 알림을 켤 수 있어요. 아래 캘린더로 받기는 바로 쓸 수 있어요.' : '이 브라우저는 알림을 지원하지 않아요. 캘린더로 받기를 이용해 주세요.');
+  if (!canPush) { $('#alerts').scrollIntoView({ behavior: 'smooth' }); return msg(isIOS ? '아이폰은 홈 화면에 추가한 뒤 그 아이콘으로 열어야 켤 수 있어요. 캘린더는 바로 돼요.' : '이 브라우저는 알림을 못 받아요. 캘린더에 넣기를 써 주세요.'); }
   const btn = $('#push-on'); btn.disabled = true;
   try {
-    const perm = await Notification.requestPermission();
-    if (perm !== 'granted') return msg('알림이 허용되지 않았어요. 브라우저 설정에서 이 사이트의 알림을 허용해 주세요.');
+    if (await Notification.requestPermission() !== 'granted') return msg('알림이 막혀 있어요. 브라우저 설정에서 이 사이트 알림을 허용해 주세요.');
     const { vapid } = await fetch('/api/config').then(r => r.json());
-    if (!vapid) return msg('알림 서버 준비 중이에요. 캘린더로 받기를 먼저 이용해 주세요.');
+    if (!vapid) return msg('알림 서버 준비 중이에요. 캘린더를 먼저 써 주세요.');
     const reg = await navigator.serviceWorker.ready;
     const ps = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(vapid) });
     const r = await fetch('/api/subs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sub: ps.toJSON(), filter: readUI().f }) });
     const j = await r.json();
     if (!r.ok) return msg(j.error || '알림을 켜지 못했어요.');
     sub = { id: j.id, token: j.token }; LS.set('sub', sub);
-    reg.showNotification('오픈콜 알림이 켜졌어요', { body: '조건에 맞는 곳이 열리면 이렇게 알려드릴게요.', icon: '/icon-192.png', tag: 'hello' });
+    reg.showNotification('오픈콜 알림이 켜졌어요', { body: describe(readUI().f), icon: '/icon-192.png', tag: 'hello' });
     pushUI();
-  } catch (e) { msg('알림을 켜지 못했어요. 잠시 후 다시 시도해 주세요.'); console.error(e); }
+  } catch (e) { msg('알림을 켜지 못했어요. 잠시 뒤 다시 해 주세요.'); console.error(e); }
   finally { btn.disabled = false; }
 }
-
 async function pushOff() {
   try {
     if (sub) await fetch(`/api/subs/${sub.id}`, { method: 'DELETE', headers: { 'x-token': sub.token } });
     const reg = await navigator.serviceWorker.ready; const ps = await reg.pushManager.getSubscription(); if (ps) await ps.unsubscribe();
   } catch (e) { console.error(e); }
-  sub = null; localStorage.removeItem('sub'); pushUI(); msg('알림을 껐고 저장된 알림 주소도 지웠어요.', 'ok');
+  sub = null; localStorage.removeItem('sub'); pushUI(); msg('알림을 끄고 저장된 정보도 지웠어요.', true);
 }
-
 let saveT;
 function saveFilter() {
-  const { f, where } = readUI();
-  LS.set('filter', { f, where });
+  const { f, w } = readUI();
+  LS.set('filter', { f, w });
   if (!sub) return;
   clearTimeout(saveT);
   saveT = setTimeout(async () => {
@@ -137,41 +191,45 @@ function saveFilter() {
 }
 
 // ---------- 이벤트 ----------
-document.addEventListener('change', async (e) => {
-  if (e.target.name === 'where') {
-    $('#near-box').hidden = e.target.value !== 'near'; $('#areas-box').hidden = e.target.value !== 'areas';
-    if (e.target.value === 'near' && !here) {
-      $('#near-note').textContent = '위치를 확인하는 중…';
-      navigator.geolocation?.getCurrentPosition(p => {
-        here = { x: +p.coords.longitude.toFixed(3), y: +p.coords.latitude.toFixed(3) }; LS.set('here', here);
-        $('#near-note').textContent = '위치는 이 기기에서만 쓰고, 알림을 켜면 1km 단위로 줄여서 저장해요.'; render(); saveFilter();
-      }, () => { $('#near-note').textContent = '위치 권한이 없어 쓸 수 없어요. 구 고르기를 이용해 주세요.'; }, { timeout: 10000, maximumAge: 600000 });
-    }
+$('#bar').addEventListener('change', (e) => {
+  if (e.target.id === 'where' && e.target.value.startsWith('near:') && !here) {
+    $('#fresh').innerHTML = '<i class="dot"></i>위치 확인 중';
+    navigator.geolocation?.getCurrentPosition(p => {
+      here = { x: +p.coords.longitude.toFixed(3), y: +p.coords.latitude.toFixed(3) }; LS.set('here', here); load(); saveFilter();
+    }, () => { msg('위치 권한이 없어서 내 주변을 쓸 수 없어요. 구를 골라 주세요.'); $('#where').value = 'all'; load(); }, { timeout: 10000, maximumAge: 600000 });
   }
-  if (e.target.closest('.filters') || e.target.id === 'star-only') { render(); saveFilter(); }
+  showFac = 15; render(); saveFilter();
 });
-$('#q').addEventListener('input', render);
+$('#q').addEventListener('input', () => { showFac = 15; render(); });
+$('#star-only').addEventListener('change', () => { render(); saveFilter(); });
 document.addEventListener('click', async (e) => {
-  const st = e.target.closest('.star');
-  if (st) { const id = st.dataset.id; stars.has(id) ? stars.delete(id) : stars.add(id); LS.set('stars', [...stars]); if (!stars.size) $('#star-only').checked = false; render(); saveFilter(); }
+  const s = e.target.closest('.star');
+  if (s) {
+    const id = s.dataset.id; stars.has(id) ? stars.delete(id) : stars.add(id); LS.set('stars', [...stars]);
+    if (!stars.size) $('#star-only').checked = false;
+    const open = $$('.fac[open] b').map(b => b.textContent); render();
+    $$('.fac').forEach(d => { if (open.includes(d.querySelector('b').textContent)) d.open = true; }); saveFilter();
+  }
+  if (e.target.id === 'more') { showFac += 30; render(); }
   if (e.target.id === 'push-off') pushOff();
-  if (e.target.id === 'cal-copy') { await navigator.clipboard?.writeText(e.target.dataset.url).catch(() => {}); e.target.textContent = '복사했어요'; setTimeout(() => e.target.textContent = '주소 복사', 1500); }
+  if (e.target.id === 'dock-btn') { if (sub) $('#alerts').scrollIntoView({ behavior: 'smooth' }); else pushOn(); }
+  if (e.target.id === 'cal-copy') { await navigator.clipboard?.writeText(e.target.dataset.url).catch(() => {}); e.target.textContent = '복사됨'; setTimeout(() => e.target.textContent = '주소 복사', 1500); }
 });
 $('#push-on').addEventListener('click', pushOn);
 
 // ---------- 시작 ----------
 const saved = LS.get('filter', null);
-if (saved) { writeUI(normFilter(saved.f), saved.where); $('#near-box').hidden = saved.where !== 'near'; $('#areas-box').hidden = saved.where !== 'areas'; }
+if (saved?.f) writeUI(normFilter(saved.f), saved.w);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 pushUI();
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
 async function load() {
   try {
     DATA = await fetch('/api/data').then(r => r.json());
-    const m = DATA.meta, n = DATA.rows.reduce((a, s) => (a[s.cat] = (a[s.cat] || 0) + 1, a), {});
-    const stale = m && Date.now() - m.fetchedAt > 3 * 3600e3;
-    $('#fresh').className = 'fresh' + (stale ? ' stale' : '');
-    $('#fresh').textContent = m ? `서울시 데이터 마지막 확인 ${ago(m.fetchedAt)} · 테니스장 ${n.tennis || 0}건 · 캠핑장 ${n.camp || 0}건${stale ? ' · 확인이 늦어지고 있어요' : ''}` : '아직 서울시 데이터를 받지 못했어요.';
-  } catch { $('#fresh').textContent = '데이터를 불러오지 못했어요. 새로고침해 주세요.'; }
+    const m = DATA.meta, stale = m && Date.now() - m.fetchedAt > 3 * 3600e3;
+    $('#fresh').className = 'sync' + (stale ? ' stale' : '');
+    $('#fresh').innerHTML = m ? `<i class="dot"></i>서울시 데이터 ${ago(m.fetchedAt)} 확인${stale ? ' · 늦어지는 중' : ''}` : '<i class="dot"></i>데이터 준비 중';
+  } catch { $('#fresh').innerHTML = '<i class="dot"></i>불러오지 못했어요'; }
   render();
 }
 load();
