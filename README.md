@@ -22,7 +22,14 @@ npx wrangler dev                           # .dev.vars 에 INGEST_TOKEN, VAPID_P
 node test/e2e.mjs                          # 가짜 서울시 API → 수집 → 변화 → 푸시 암호화/복호화 → 캘린더 → 해지
 ```
 
-## 공개 전에 할 일 (운영자)
+## 배포 (2026-12 설정 완료 기준)
+GitHub 저장소 Settings → Secrets and variables → Actions 에 비밀값 2개만 넣으면 된다.
+- `SEOUL_API_KEY`: 서울 열린데이터광장 인증키
+- `CLOUDFLARE_API_TOKEN`: Cloudflare 토큰 (Workers·D1 편집 권한)
+main에 올리면 deploy 워크플로가 D1 생성·표 만들기·배포·비밀값 등록을 하고, collect 워크플로가 10분마다 수집·발송한다.
+수집용 토큰과 웹 푸시 키는 CLOUDFLARE_API_TOKEN에서 만들어 쓴다(tools/keys.mjs).
+
+## 공개 전에 할 일 (수동으로 할 경우)
 1. data.seoul.go.kr 인증키 발급 → 실제 데이터로 확인할 것: 테니스장·캠핑장 분류명, 상태값 종류, 갱신 주기
 2. Cloudflare 무료 계정 → `npx wrangler d1 create court-alert` → id를 wrangler.toml에 → `npm run db:remote`
 3. `node tools/vapid.mjs` → 공개키는 wrangler.toml `VAPID_PUBLIC_KEY`, 개인키는 Actions 비밀값

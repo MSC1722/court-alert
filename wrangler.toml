@@ -1,5 +1,6 @@
 name = "court-alert"
 main = "src/worker.js"
+account_id = "287bce95587ff711d67703779252a118"
 compatibility_date = "2026-11-01"
 
 [assets]
