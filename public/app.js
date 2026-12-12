@@ -1,4 +1,4 @@
-import { normFilter, matches, km, isOpen, isClosed, isFull, encodeFilter } from './core.js?v=3';
+import { normFilter, matches, km, isOpen, isClosed, isFull, encodeFilter } from './core.js?v=4';
 
 const AREAS = '강남구 강동구 강북구 강서구 관악구 광진구 구로구 금천구 노원구 도봉구 동대문구 동작구 마포구 서대문구 서초구 성동구 성북구 송파구 양천구 영등포구 용산구 은평구 종로구 중구 중랑구'.split(' ');
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
@@ -19,7 +19,7 @@ let showFac = 15;
 
 // 서울시 이름 정리: "난지한강공원>난지캠핑장" → "난지캠핑장", 연도 꼬리표 제거
 const place = (s) => (s.place.split('>').pop() || s.place).trim();
-const short = (s) => s.name.replace(/(^|[\s_\-(])(20)?2\d년[_\s]?/g, '$1').replace(/[-_]\s*$/, '').replace(/\s{2,}/g, ' ').trim();
+const short = (s) => (s.name.split(place(s)).join(' ').replace(/한강공원/g, ' ').replace(/(^|[\s_\-(])(20)?2\d년[_\s]?/g, '$1').replace(/[-_]\s*$/, '').replace(/\(\s*\)/g, '').replace(/-\s+/g, ' ').replace(/\s{2,}/g, ' ').trim()) || s.name;
 const stCls = (s) => isOpen(s) ? 'open' : isFull(s) ? 'full' : /중지/.test(s.status) ? 'stop' : isClosed(s) ? 'full' : 'wait';
 const st = (s) => `<span class="st ${stCls(s)}">${esc(s.status || '상태 없음')}</span>`;
 const starBtn = (id) => `<button class="star" type="button" data-id="${esc(id)}" aria-pressed="${stars.has(id)}" aria-label="${stars.has(id) ? '별표 빼기' : '별표하기'}">${stars.has(id) ? '★' : '☆'}</button>`;
