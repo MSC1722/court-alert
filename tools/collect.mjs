@@ -78,6 +78,46 @@ export async function drain(site, token, send = webpush.sendNotification, rounds
   return { sent, gone, failed };
 }
 
+const KIND = { idea: '건의', bug: '오류', data: '정보 틀림', etc: '기타' };
+const quiet = (t) => String(t).replace(/@/g, '@\u200b');   // 공개 이슈에서 누군가를 호출하지 않게
+
+export function issueOf(it) {
+  const label = KIND[it.kind] || '기타';
+  const first = it.body.split('\n')[0].trim();
+  const title = `[${label}] ${quiet(first.length > 60 ? first.slice(0, 60) + '…' : first)}`;
+  const when = new Date(it.created + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
+  const body = [
+    it.body.split('\n').map(l => '> ' + quiet(l)).join('\n'),
+    '',
+    it.ctx ? `- 보낸 화면: ${quiet(it.ctx)}` : null,
+    `- 받은 시각: ${when} (한국 시간)`,
+    `- 답장 요청: ${it.reply ? '있음 (연락처는 비공개로 보관 · 접수번호 ' + it.id + ')' : '없음'}`,
+    '',
+    '_사이트의 건의 창으로 들어온 글입니다. 반영하면 이 이슈를 닫아 주세요._'
+  ].filter(x => x !== null).join('\n');
+  return { title, body, labels: ['건의함', label] };
+}
+
+// 사이트로 들어온 건의를 GitHub 이슈로 옮긴다. 실패해도 수집에는 영향 없음
+export async function syncFeedback(site, token, gh = E.GITHUB_TOKEN, repo = E.GITHUB_REPOSITORY) {
+  if (!gh || !repo) return { skipped: true };
+  const { items } = await call(site, token, '/api/feedback/pending');
+  const issues = {};
+  for (const it of items || []) {
+    const issue = issueOf(it);
+    const post = (b) => fetch(`https://api.github.com/repos/${repo}/issues`, {
+      method: 'POST', body: JSON.stringify(b),
+      headers: { authorization: `Bearer ${gh}`, accept: 'application/vnd.github+json', 'content-type': 'application/json', 'user-agent': 'court-alert' }
+    });
+    let r = await post(issue);
+    if (r.status === 422 || r.status === 403) r = await post({ title: issue.title, body: issue.body });   // 라벨 권한이 없을 때
+    if (!r.ok) { console.warn('이슈 등록 실패', r.status, (await r.text()).slice(0, 200)); break; }
+    issues[it.id] = (await r.json()).number;
+  }
+  if (Object.keys(issues).length) await call(site, token, '/api/feedback/synced', { method: 'POST', body: JSON.stringify({ issues }) });
+  return { synced: Object.keys(issues).length };
+}
+
 async function main() {
   const k = derive(need('CLOUDFLARE_API_TOKEN'));
   const site = await siteUrl(E.CLOUDFLARE_API_TOKEN, need('CLOUDFLARE_ACCOUNT_ID')), token = k.ingest;
@@ -96,6 +136,7 @@ async function main() {
   }
   // API가 실패해도 이미 쌓인 알림(오픈 직전 등)은 보낸다
   console.log('발송:', await drain(site, token));
+  try { console.log('건의함:', await syncFeedback(site, token)); } catch (e) { console.warn('건의함 동기화 실패:', e.message); }
   if (!rows) process.exitCode = 1;
 }
 

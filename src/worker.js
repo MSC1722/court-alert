@@ -106,12 +106,47 @@ async function api(req, env, url) {
     return json({ filter: f });
   }
 
+  // 건의사항: 저장만 하고, 수집기가 GitHub 이슈로 옮긴다. 연락처는 공개하지 않는다
+  if (m === 'POST' && p === '/api/feedback') {
+    const b = await req.json().catch(() => ({}));
+    if (b.website) return json({ ok: true });                         // 숨은 칸을 채운 로봇
+    const kind = ['idea', 'bug', 'data', 'etc'].includes(b.kind) ? b.kind : 'etc';
+    const body = String(b.body ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, 1500);
+    const ctx = String(b.ctx ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 200);
+    const contact = String(b.contact ?? '').trim().slice(0, 100);
+    if (body.length < 5) return json({ error: '내용을 5자 이상 적어 주세요.' }, 400);
+    if (contact && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)) return json({ error: '이메일 형식을 확인해 주세요.' }, 400);
+    const day = new Date(now).toISOString().slice(0, 10);
+    const iph = (await sha(`${req.headers.get('cf-connecting-ip') || ''}|${day}|${env.INGEST_TOKEN || ''}`)).slice(0, 16);
+    const [mine, all] = await Promise.all([
+      env.DB.prepare('SELECT COUNT(*) n FROM feedback WHERE iph=? AND created > ?').bind(iph, now - 3600e3).first(),
+      env.DB.prepare('SELECT COUNT(*) n FROM feedback WHERE created > ?').bind(now - 86400e3).first()
+    ]);
+    if (mine.n >= 5 || all.n >= 300) return json({ error: '잠시 뒤 다시 보내 주세요.' }, 429);
+    const r = await env.DB.prepare('INSERT INTO feedback(kind,body,ctx,contact,iph,created) VALUES(?,?,?,?,?,?)').bind(kind, body, ctx, contact, iph, now).run();
+    return json({ ok: true, id: r.meta.last_row_id });
+  }
+
   // 아래는 수집기(GitHub Actions) 전용
-  if (p.startsWith('/api/ingest') || p.startsWith('/api/outbox')) {
+  if (p.startsWith('/api/ingest') || p.startsWith('/api/outbox') || p.startsWith('/api/feedback/')) {
     if (!authed(req, env)) return json({ error: 'unauthorized' }, 401);
     if (m === 'POST' && p === '/api/ingest') {
       const r = await ingest(env, await req.json(), now);
       return json(r, r.ok ? 200 : 409);
+    }
+    if (m === 'GET' && p === '/api/feedback/pending') {
+      await env.DB.batch([   // 이메일은 6개월, 도배 방지용 값은 이틀만 보관
+        env.DB.prepare("UPDATE feedback SET contact='' WHERE contact != '' AND created < ?").bind(now - 180 * 86400e3),
+        env.DB.prepare("UPDATE feedback SET iph='' WHERE iph != '' AND created < ?").bind(now - 2 * 86400e3)
+      ]);
+      const { results } = await env.DB.prepare("SELECT id, kind, body, ctx, contact != '' AS reply, created FROM feedback WHERE issue IS NULL ORDER BY id LIMIT 20").all();
+      return json({ items: results });
+    }
+    if (m === 'POST' && p === '/api/feedback/synced') {
+      const b = await req.json().catch(() => ({}));
+      const st = Object.entries(b.issues || {}).slice(0, 50).map(([id, n]) => env.DB.prepare('UPDATE feedback SET issue=? WHERE id=?').bind(+n, +id));
+      if (st.length) await env.DB.batch(st);
+      return json({ ok: true });
     }
     if (m === 'GET' && p === '/api/outbox') {
       const lim = Math.min(500, +url.searchParams.get('limit') || 200);

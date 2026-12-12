@@ -3,6 +3,7 @@ on:
   schedule:
     - cron: "*/10 * * * *"   # 10분마다 (GitHub 사정으로 몇 분 늦을 수 있음)
   workflow_dispatch:
+permissions: { contents: read, issues: write }
 concurrency: { group: collect, cancel-in-progress: false }
 jobs:
   run:
@@ -18,3 +19,4 @@ jobs:
           SEOUL_API_KEY: ${{ secrets.SEOUL_API_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "287bce95587ff711d67703779252a118"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

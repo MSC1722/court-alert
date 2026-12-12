@@ -163,3 +163,20 @@ footer a{color:var(--mute)}
 #mine .row em{font-style:normal;color:var(--clay);font-weight:600}
 @media(max-width:560px){#mine .row{grid-template-columns:58px minmax(0,1fr)}}
 .state button{margin:0 2px}
+
+/* 건의함 */
+.tell form{display:grid;gap:12px;margin-top:12px;max-width:620px}
+.tell .seg{justify-self:start;flex-wrap:wrap}
+.fld{display:grid;gap:5px;font-size:13px;font-weight:700}
+.fld i{font-style:normal;font-weight:500;color:var(--mute);margin-left:4px}
+.fld textarea,.fld input{font:inherit;font-size:15px;font-weight:400;border:1px solid var(--ink);border-radius:4px;padding:9px 10px;background:var(--sheet);color:var(--ink);width:100%;box-sizing:border-box}
+.fld textarea{resize:vertical;min-height:96px}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.ctx{margin:0;display:inline-flex;align-items:center;gap:6px;justify-self:start;font-size:13px;border:1px solid var(--line);background:var(--sheet);border-radius:4px;padding:3px 4px 3px 9px}
+.ctx button{border:0;background:none;cursor:pointer;font-size:16px;line-height:1;padding:2px 6px;color:var(--mute)}
+.tell-go{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.send{min-height:42px;padding:0 22px;border:0;border-radius:4px;background:var(--ink);color:#fff;font-weight:800;cursor:pointer}
+.send[disabled]{opacity:.5;cursor:wait}
+#tell-msg{font-size:14px}
+#tell-msg.err{color:var(--clay)}
+.tell .hint{margin:0}

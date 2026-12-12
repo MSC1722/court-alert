@@ -1,4 +1,4 @@
-import { normFilter, matches, km, isOpen, isClosed, isFull, encodeFilter, ics } from './core.js?v=5';
+import { normFilter, matches, km, isOpen, isClosed, isFull, encodeFilter, ics } from './core.js?v=6';
 
 const AREAS = '강남구 강동구 강북구 강서구 관악구 광진구 구로구 금천구 노원구 도봉구 동대문구 동작구 마포구 서대문구 서초구 성동구 성북구 송파구 양천구 영등포구 용산구 은평구 종로구 중구 중랑구'.split(' ');
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
@@ -39,7 +39,7 @@ const stCls = (s) => isOpen(s) ? 'open' : isFull(s) ? 'full' : /중지/.test(s.s
 const st = (s) => `<span class="st ${stCls(s)}">${esc(s.status || '상태 없음')}</span>`;
 const starBtn = (id) => `<button class="star" type="button" data-id="${esc(id)}" aria-pressed="${stars.has(id)}" aria-label="${stars.has(id) ? '별표 빼기' : '별표하기'}">${stars.has(id) ? '★' : '☆'}</button>`;
 
-const mini = (s, opts = {}) => `<div class="mini">${opts.cal && s.rb > Date.now() ? `<button type="button" data-act="cal" data-id="${esc(s.id)}">캘린더</button>` : ''}${s.x && s.y ? `<a href="https://map.kakao.com/link/map/${encodeURIComponent(place(s))},${s.y},${s.x}" target="_blank" rel="noopener">지도</a>` : ''}<button type="button" data-act="share" data-id="${esc(s.id)}">공유</button></div>`;
+const mini = (s, opts = {}) => `<div class="mini">${opts.cal && s.rb > Date.now() ? `<button type="button" data-act="cal" data-id="${esc(s.id)}">캘린더</button>` : ''}${s.x && s.y ? `<a href="https://map.kakao.com/link/map/${encodeURIComponent(place(s))},${s.y},${s.x}" target="_blank" rel="noopener">지도</a>` : ''}<button type="button" data-act="share" data-id="${esc(s.id)}">공유</button><button type="button" data-act="wrong" data-id="${esc(s.id)}">정보 틀림</button></div>`;
 const byId = (id) => DATA.rows.find(r => r.id === id);
 async function shareIt(title, text, url) {
   if (navigator.share) { try { await navigator.share({ title, text, url }); return '보냈어요'; } catch (e) { if (e.name === 'AbortError') return ''; } }
@@ -278,7 +278,7 @@ document.addEventListener('click', async (e) => {
     $$('.fac').forEach(d => { if (open.includes(d.querySelector('b').textContent)) d.open = true; }); saveFilter();
   }
   const act = e.target.closest('[data-act]');
-  if (act) { const sv = byId(act.dataset.id); if (sv) { if (act.dataset.act === 'cal') calOne(sv); else flash(act, await shareSvc(sv)); } }
+  if (act) { const sv = byId(act.dataset.id); if (sv) { if (act.dataset.act === 'cal') calOne(sv); else if (act.dataset.act === 'wrong') tellAbout(sv); else flash(act, await shareSvc(sv)); } }
   if (e.target.id === 'view-share') flash(e.target, await shareIt('오픈콜', `서울 공공 ${describe(readUI().f).replace(' 조건으로 알려드려요.', '')} 접수 시간표`, location.href));
   if (e.target.id === 'push-test') { const reg = await navigator.serviceWorker.ready; reg.showNotification('시험 알림', { body: '이렇게 와요. 실제 알림은 조건에 맞는 곳이 열릴 때 와요.', icon: '/icon-192.png', tag: 'test' }); }
   if (e.target.id === 'more') { showFac += 30; render(); }
@@ -287,6 +287,36 @@ document.addEventListener('click', async (e) => {
   if (e.target.id === 'cal-copy') { await navigator.clipboard?.writeText(e.target.dataset.url).catch(() => {}); e.target.textContent = '복사됨'; setTimeout(() => e.target.textContent = '주소 복사', 1500); }
 });
 $('#push-on').addEventListener('click', pushOn);
+
+// ---------- 건의함 ----------
+let tellCtx = '';
+function setCtx(t) {
+  tellCtx = t; const c = $('#tell-ctx'); c.hidden = !t; c.querySelector('span').textContent = t ? '대상: ' + t : '';
+}
+function tellAbout(s) {
+  $('#tell-form').kind.value = 'data';
+  setCtx(`${place(s)} · ${short(s)} (${s.id})`.slice(0, 200));
+  $('#tell').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setTimeout(() => $('#tell-body').focus({ preventScroll: true }), 400);
+}
+$('#tell-ctx-x').addEventListener('click', () => setCtx(''));
+$('#tell-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target, m = $('#tell-msg'), b = $('#tell-send');
+  const say = (t, err) => { m.textContent = t; m.className = err ? 'err' : ''; };
+  const body = f.body.value.trim();
+  if (body.length < 5) { say('내용을 5자 이상 적어 주세요.', true); f.body.focus(); return; }
+  b.disabled = true; say('보내는 중…');
+  try {
+    const r = await fetch('/api/feedback', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: f.kind.value, body, contact: f.contact.value.trim(), website: f.website.value, ctx: tellCtx || `${location.pathname}${location.search}`.slice(0, 200) }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || '보내지 못했어요. 잠시 뒤 다시 해 주세요.');
+    f.body.value = ''; setCtx('');
+    say(f.contact.value ? '받았어요. 답장이 필요하면 적어 주신 메일로 연락드릴게요.' : '받았어요. 공개 목록에 10분 안에 올라가요.');
+  } catch (err) { say(err.message, true); }
+  finally { b.disabled = false; }
+});
 
 // ---------- 시작 ----------
 const saved = LS.get('filter', null);
