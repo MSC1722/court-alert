@@ -198,5 +198,19 @@ export default {
       return json({ error: '잠시 후 다시 시도해 주세요.' }, 500);
     }
     return env.ASSETS.fetch(req);
+  },
+  // GitHub 예약 실행이 밀리거나 멈추면 Cloudflare가 수집을 깨운다(토큰이 있을 때만).
+  // 수집이 9분 안에 돌았으면 아무것도 하지 않으니, GitHub 예약이 살아나도 두 번 돌지 않는다.
+  async scheduled(event, env, ctx) {
+    if (!env.GH_DISPATCH_TOKEN) return;
+    const meta = await getState(env, 'meta');
+    const last = Math.max(meta?.ingestedAt || 0, (await getState(env, 'kick')) || 0);
+    if (Date.now() - last < 9 * 60e3) return;
+    await setState(env, 'kick', Date.now()).run();
+    const r = await fetch(`https://api.github.com/repos/${env.GH_REPO || 'MSC1722/court-alert'}/actions/workflows/collect.yml/dispatches`, {
+      method: 'POST', body: JSON.stringify({ ref: 'main' }),
+      headers: { authorization: `Bearer ${env.GH_DISPATCH_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'court-alert', 'content-type': 'application/json' }
+    });
+    if (!r.ok) console.error('수집 깨우기 실패', r.status, (await r.text()).slice(0, 200));
   }
 };

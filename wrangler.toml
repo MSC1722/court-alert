@@ -3,6 +3,10 @@ main = "src/worker.js"
 account_id = "287bce95587ff711d67703779252a118"
 compatibility_date = "2026-11-01"
 
+# GitHub 예약 실행이 멈췄을 때 수집을 깨우는 용도 (GH_DISPATCH_TOKEN 비밀값이 있을 때만 동작)
+[triggers]
+crons = ["*/10 * * * *"]
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

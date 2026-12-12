@@ -39,3 +39,7 @@ jobs:
         run: npx wrangler deploy --var VAPID_PUBLIC_KEY:${{ steps.keys.outputs.vapid_public }}
       - name: 수집기 비밀값 등록
         run: echo "${{ steps.keys.outputs.ingest }}" | npx wrangler secret put INGEST_TOKEN
+      - name: 수집 깨우기용 GitHub 토큰 등록 (있을 때만)
+        env: { GH_DISPATCH_TOKEN: "${{ secrets.GH_DISPATCH_TOKEN }}" }
+        run: |
+          if [ -n "$GH_DISPATCH_TOKEN" ]; then echo "$GH_DISPATCH_TOKEN" | npx wrangler secret put GH_DISPATCH_TOKEN; else echo "GH_DISPATCH_TOKEN 없음: 건너뜀"; fi
