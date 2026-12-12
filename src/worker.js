@@ -2,6 +2,7 @@
 // 무거운 일(서울시 API 받기, 푸시 암호화·발송)은 GitHub Actions(tools/collect.mjs)가 하고,
 // 이 서버는 구독 저장, 변화 판정, 화면용 데이터, 캘린더만 맡는다.
 import { normFilter, matches, diff, message, ics, decodeFilter, validSub } from '../public/core.js';
+import { hit, stats, landing, sitemap, robots } from './pages.js';
 
 const json = (d, s = 200, h = {}) => new Response(JSON.stringify(d), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...h } });
 const rid = (n) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join(''); };
@@ -54,7 +55,9 @@ async function ingest(env, body, now) {
     ...(tick ? [] : [setState(env, 'snap', rows)]),
     ...(tick ? [] : [setState(env, 'meta', { fetchedAt: +body.fetchedAt || now, ingestedAt: now, count: rows.length, source: '서울 열린데이터광장 공공서비스예약 정보' })]),
     env.DB.prepare('DELETE FROM events WHERE at < ?').bind(now - 60 * 86400e3),
-    env.DB.prepare('DELETE FROM outbox WHERE exp < ? OR tries >= 3').bind(now)
+    env.DB.prepare('DELETE FROM outbox WHERE exp < ? OR tries >= 3').bind(now),
+    env.DB.prepare('DELETE FROM hit_steps WHERE day < ?').bind(new Date(now - 400 * 86400e3).toISOString().slice(0, 10)),
+    env.DB.prepare('DELETE FROM hit_pages WHERE day < ?').bind(new Date(now - 400 * 86400e3).toISOString().slice(0, 10))
   ]);
   return { ok: true, count: rows.length, events: evs.length, fresh: fresh.length, queued };
 }
@@ -78,6 +81,7 @@ async function api(req, env, url) {
     await cache.put(key, res.clone());
     return res;
   }
+  if (m === 'POST' && p === '/api/hit') return hit(req, env, url);
   if (m === 'GET' && p === '/api/time') return json({ now: Date.now() });
   if (m === 'GET' && p === '/api/config') return json({ vapid: env.VAPID_PUBLIC_KEY || '' });
 
@@ -181,6 +185,14 @@ export default {
     try {
       if (url.pathname.startsWith('/api/')) return await api(req, env, url);
       if (url.pathname === '/cal.ics') return await calendar(env, url);
+      if (url.pathname === '/stats') return await stats(env, url);
+      if (url.pathname === '/robots.txt') return robots(url);
+      if (url.pathname === '/sitemap.xml' || url.pathname === '/camp' || url.pathname.startsWith('/tennis')) {
+        const snap = (await getState(env, 'snap')) || [];
+        if (url.pathname === '/sitemap.xml') return sitemap(url, snap);
+        const res = await landing(env, url, snap, await getState(env, 'meta'));
+        if (res) return res;
+      }
     } catch (e) {
       console.error(e);
       return json({ error: '잠시 후 다시 시도해 주세요.' }, 500);
