@@ -1,0 +1,30 @@
+name: deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency: { group: deploy, cancel-in-progress: false }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - id: keys
+        run: node tools/keys.mjs
+      - name: D1 데이터베이스 준비
+        run: |
+          ID=$(npx wrangler d1 list --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const a=JSON.parse(s);const d=a.find(x=>x.name==='court-alert');console.log(d?d.uuid:'')})")
+          if [ -z "$ID" ]; then npx wrangler d1 create court-alert >/dev/null; ID=$(npx wrangler d1 list --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{console.log(JSON.parse(s).find(x=>x.name==='court-alert').uuid)})"); fi
+          sed -i "s/REPLACE_WITH_D1_ID/$ID/" wrangler.toml
+          npx wrangler d1 execute court-alert --remote --file=schema.sql --yes
+      - name: 배포
+        run: npx wrangler deploy --var VAPID_PUBLIC_KEY:${{ steps.keys.outputs.vapid_public }}
+      - name: 수집기 비밀값 등록
+        run: echo "${{ steps.keys.outputs.ingest }}" | npx wrangler secret put INGEST_TOKEN

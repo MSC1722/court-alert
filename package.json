@@ -1,0 +1,14 @@
+{
+  "name": "court-alert",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:local": "wrangler d1 execute court-alert --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute court-alert --remote --file=schema.sql",
+    "collect": "node tools/collect.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": { "web-push": "^3.6.7" },
+  "devDependencies": { "wrangler": "^4" }
+}

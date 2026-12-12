@@ -1,0 +1,20 @@
+name = "court-alert"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/cal.ics"]
+
+# 배포 전에 `npx wrangler d1 create court-alert` 로 만든 database_id를 넣으세요.
+[[d1_databases]]
+binding = "DB"
+database_name = "court-alert"
+database_id = "REPLACE_WITH_D1_ID"
+
+[vars]
+MAX_SUBS = "5000"
+# VAPID_PUBLIC_KEY 는 `node tools/vapid.mjs` 로 만든 공개키. (공개돼도 되는 값)
+VAPID_PUBLIC_KEY = ""
+# INGEST_TOKEN 은 `npx wrangler secret put INGEST_TOKEN` 으로 넣으세요. (GitHub Actions 비밀값과 같게)

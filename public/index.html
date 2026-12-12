@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>오픈콜 · 서울 공공 테니스장·캠핑장 접수 알림</title>
+<meta name="description" content="서울 25개 구 공공 테니스장·캠핑장의 접수 시작, 새 일정, 재오픈을 휴대폰 알림과 캘린더로 받으세요. 설치·로그인 없이 무료.">
+<meta name="theme-color" content="#123a2b">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28">오픈콜</a>
+  <h1>서울 공공 테니스장·캠핑장,<br>접수 열리면 바로 알려드려요</h1>
+  <p class="lead">25개 구 공공 예약을 한 화면에서 보고, 원하는 조건만 골라 폰 알림과 캘린더로 받으세요. 앱 설치도 로그인도 필요 없어요.</p>
+  <p class="fresh" id="fresh" role="status">서울시 데이터를 불러오는 중…</p>
+</header>
+
+<main class="layout">
+  <section class="card filters" aria-labelledby="f-h">
+    <h2 id="f-h">어떤 곳을 찾으세요?</h2>
+    <fieldset><legend>종류</legend>
+      <div class="chips" id="cats">
+        <label><input type="checkbox" name="cat" value="tennis" checked><span>테니스장</span></label>
+        <label><input type="checkbox" name="cat" value="camp"><span>캠핑장</span></label>
+      </div>
+    </fieldset>
+    <fieldset><legend>지역</legend>
+      <div class="chips">
+        <label><input type="radio" name="where" value="all" checked><span>서울 전체</span></label>
+        <label><input type="radio" name="where" value="near"><span>내 주변</span></label>
+        <label><input type="radio" name="where" value="areas"><span>구 고르기</span></label>
+      </div>
+      <div id="near-box" hidden class="sub">
+        <label for="km">반경</label>
+        <select id="km"><option value="3">3km</option><option value="5" selected>5km</option><option value="10">10km</option><option value="20">20km</option></select>
+        <span class="note" id="near-note">위치는 이 기기에서만 쓰고, 알림을 켜면 1km 단위로 줄여서 저장해요.</span>
+      </div>
+      <div id="areas-box" hidden class="chips small sub"></div>
+    </fieldset>
+    <fieldset><legend>언제</legend>
+      <div class="chips">
+        <label><input type="radio" name="day" value="" checked><span>전체</span></label>
+        <label><input type="radio" name="day" value="weekday"><span>평일</span></label>
+        <label><input type="radio" name="day" value="weekend"><span>주말·공휴일</span></label>
+      </div>
+      <div class="chips">
+        <label><input type="checkbox" id="night"><span>밤 9시 이후까지 운영</span></label>
+        <label><input type="checkbox" id="free"><span>무료만</span></label>
+      </div>
+    </fieldset>
+  </section>
+
+  <aside class="card alert" aria-labelledby="a-h">
+    <h2 id="a-h">알림 받기</h2>
+    <p class="note">지금 고른 조건 그대로 알려드려요. 조건을 바꾸면 알림도 자동으로 바뀌어요.</p>
+    <ul class="kinds">
+      <li><b>접수 시작 1시간 전</b> 곧 열릴 곳</li>
+      <li><b>새 일정</b> 다음 달 코트가 올라오면</li>
+      <li><b>빈자리</b> 예약마감이던 코트가 취소로 다시 열리면</li>
+    </ul>
+    <div class="scope" id="scope" hidden>
+      <label class="inline"><input type="checkbox" id="star-only"> 별표한 곳만 알림 (<span id="star-n">0</span>곳)</label>
+    </div>
+    <div id="push-box">
+      <button class="btn" id="push-on">폰 알림 켜기</button>
+      <div id="push-state" class="ok" hidden></div>
+      <div id="push-msg" role="alert"></div>
+      <p id="ios-hint" class="hint" hidden>아이폰은 먼저 Safari 공유 버튼 → <b>홈 화면에 추가</b> 후, 홈 화면의 오픈콜을 열어 알림을 켜 주세요.</p>
+    </div>
+    <hr>
+    <h3>캘린더로 받기</h3>
+    <p class="note">접수 시작 시각이 내 캘린더에 들어가고, 하루 전과 10분 전에 폰이 직접 알려줘요. 1시간마다 새로 맞춰져요.</p>
+    <div class="row">
+      <a class="btn ghost" id="cal-apple" href="#">아이폰 캘린더</a>
+      <a class="btn ghost" id="cal-google" href="#" target="_blank" rel="noopener">구글 캘린더</a>
+      <button class="btn ghost" id="cal-copy">주소 복사</button>
+    </div>
+  </aside>
+
+  <section class="results" id="list" aria-labelledby="r-h">
+    <div class="results-head">
+      <h2 id="r-h">조건에 맞는 곳 <span id="count"></span></h2>
+      <input type="search" id="q" placeholder="이름·장소 검색 (예: 올림픽, 장충)" aria-label="이름이나 장소로 검색">
+    </div>
+    <div id="groups"><p class="empty">불러오는 중…</p></div>
+  </section>
+
+  <section class="card faq" aria-labelledby="q-h">
+    <h2 id="q-h">자주 묻는 질문</h2>
+    <details><summary>빈자리(취소표)를 알려주나요?</summary>
+      <p>코트 단위로는 알려드려요. 서울시 데이터에서 접수 기간 중 자리가 다 차면 상태가 <b>예약마감</b>이 되고, 취소가 나오면 다시 <b>접수중</b>으로 바뀌어요. 오픈콜은 이 변화를 약 10분마다 확인해서 알려드려요. 다만 <b>몇 시 자리가 비었는지</b>는 공식 데이터에 없어서, 알림을 누르면 예약 페이지에서 시간을 골라 주세요. 다른 사람이 먼저 잡으면 이미 찼을 수도 있어요.</p></details>
+    <details><summary>예약도 대신 해 주나요?</summary>
+      <p>아니요. 자동 예약(매크로)은 서울시가 막고 있고 다른 시민에게 불공평해요. 오픈콜은 알림만 드리고, 예약은 서울시 공공서비스예약 사이트에서 직접 하세요.</p></details>
+    <details><summary>데이터는 얼마나 최신인가요?</summary>
+      <p>약 10분마다 서울시 데이터를 확인해요. 화면 위에 마지막으로 확인한 시각이 나와요. 서울시가 데이터를 늦게 바꾸면 알림도 늦을 수 있어요. 접수 시작 시각은 미리 정해져 있어서 캘린더 알림은 정확해요.</p></details>
+    <details><summary>서울의 모든 테니스장이 나오나요?</summary>
+      <p>서울시 공공서비스예약(yeyak.seoul.go.kr)에 올라온 곳만 나와요. 일부 구 시설관리공단처럼 자체 예약 사이트를 쓰는 곳은 서울시 데이터에 없어서 빠져 있어요.</p></details>
+    <details><summary>개인정보를 모으나요?</summary>
+      <p>이름, 전화번호, 이메일을 받지 않아요. 알림을 켜면 브라우저가 만든 알림 주소와 고른 조건만 저장하고, 알림을 끄면 바로 지워요. <a href="/privacy.html">개인정보 처리방침</a></p></details>
+    <details><summary>알림이 안 와요</summary>
+      <p>휴대폰 설정에서 브라우저(또는 홈 화면의 오픈콜) 알림이 허용됐는지 확인해 주세요. 아이폰은 iOS 16.4 이상에서, 홈 화면에 추가한 뒤에만 알림이 와요. 그래도 안 되면 캘린더로 받기를 함께 쓰세요.</p></details>
+  </section>
+</main>
+
+<footer>
+  <p>데이터 출처: <a href="https://data.seoul.go.kr/" rel="noopener">서울 열린데이터광장</a> 공공서비스예약 정보. 오픈콜은 서울시 공식 서비스가 아니며, 예약은 <a href="https://yeyak.seoul.go.kr/" rel="noopener">서울시 공공서비스예약</a>에서 하세요.</p>
+  <p><a href="/privacy.html">개인정보 처리방침</a> · <a href="/terms.html">이용약관</a></p>
+</footer>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
