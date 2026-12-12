@@ -15,3 +15,6 @@ CREATE TABLE IF NOT EXISTS feedback (
   contact TEXT NOT NULL DEFAULT '', iph TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, issue INTEGER
 );
 CREATE INDEX IF NOT EXISTS feedback_issue ON feedback(issue);
+-- 방문 단계 기록 (사람 정보 없음, 날짜·단계·들어온 곳별 숫자만)
+CREATE TABLE IF NOT EXISTS hit_steps (day TEXT NOT NULL, site TEXT NOT NULL, step TEXT NOT NULL, src TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, site, step, src));
+CREATE TABLE IF NOT EXISTS hit_pages (day TEXT NOT NULL, site TEXT NOT NULL, path TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, site, path));
