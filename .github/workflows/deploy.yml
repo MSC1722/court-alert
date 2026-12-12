@@ -24,6 +24,17 @@ jobs:
           if [ -z "$ID" ]; then npx wrangler d1 create court-alert >/dev/null; ID=$(npx wrangler d1 list --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{console.log(JSON.parse(s).find(x=>x.name==='court-alert').uuid)})"); fi
           sed -i "s/REPLACE_WITH_D1_ID/$ID/" wrangler.toml
           npx wrangler d1 execute court-alert --remote --file=schema.sql --yes
+      - name: workers.dev 주소 준비 (처음 한 번)
+        run: |
+          API=https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain
+          CUR=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" $API | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).result?.subdomain||'')}catch{console.log('')}})")
+          if [ -z "$CUR" ]; then
+            for NAME in opencall-seoul opencall-seoul-$RANDOM; do
+              R=$(curl -s -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "content-type: application/json" --data "{\"subdomain\":\"$NAME\"}" $API)
+              echo "$R" | grep -q '"success":true' && { echo "등록: $NAME"; break; }
+              echo "$R"
+            done
+          else echo "이미 있음: $CUR"; fi
       - name: 배포
         run: npx wrangler deploy --var VAPID_PUBLIC_KEY:${{ steps.keys.outputs.vapid_public }}
       - name: 수집기 비밀값 등록
